@@ -7,6 +7,7 @@ from pydantic_ai import Agent, ModelRetry, RunContext
 
 from app.ai.knowledge import DbKnowledgeBase, KnowledgeBase
 from app.ai.schemas import AgentReply, Classification
+from app.ai.models import build_model
 from app.config import get_settings
 
 INSTRUCTIONS = """\
@@ -51,7 +52,7 @@ def check_reply(output: AgentReply) -> AgentReply:
 def get_agent(model: str | None = None) -> Agent[KnowledgeBase, AgentReply]:
     s = get_settings()
     agent: Agent[KnowledgeBase, AgentReply] = Agent(
-        model or s.agent_model,
+        build_model(model or s.agent_model),
         deps_type=KnowledgeBase,
         output_type=AgentReply,
         instructions=INSTRUCTIONS.format(store=s.store_name),
