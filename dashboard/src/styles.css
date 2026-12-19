@@ -1,0 +1,52 @@
+:root {
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #1c2321;
+  background: #f6f7f5;
+  --line: #dfe3df;
+  --accent: #2f6b5a;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+h1 { font-size: 1.1rem; margin: 0; }
+h2 { font-size: 1.05rem; }
+button {
+  font: inherit; border: 1px solid var(--line); background: #fff;
+  border-radius: 6px; padding: 6px 12px; cursor: pointer;
+}
+button:disabled { opacity: 0.5; cursor: default; }
+button.active, form.login button { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.link { border: none; background: none; color: var(--accent); }
+header {
+  display: flex; align-items: center; gap: 24px; padding: 12px 24px;
+  background: #fff; border-bottom: 1px solid var(--line);
+}
+header nav { display: flex; gap: 8px; flex: 1; }
+main { padding: 16px 24px; }
+.muted { color: #66706b; font-size: 0.875rem; }
+.error { color: #b3261e; }
+.toolbar, .row { display: flex; align-items: center; gap: 12px; }
+.row { justify-content: space-between; }
+table { width: 100%; border-collapse: collapse; background: #fff; }
+th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); font-size: 0.9rem; }
+.badge { padding: 2px 8px; border-radius: 99px; font-size: 0.75rem; background: #eceeec; }
+.badge.answered, .badge.processed { background: #dcefe6; color: #1e5c44; }
+.badge.escalated, .badge.failed { background: #fbe3dc; color: #8a2d14; }
+.badge.skipped { background: #eceeec; color: #555; }
+.split { display: grid; grid-template-columns: 380px 1fr; gap: 24px; }
+.ticket { display: block; width: 100%; text-align: left; margin-bottom: 8px; padding: 10px; }
+.ticket.active { border-color: var(--accent); background: #eef5f2; color: inherit; }
+.detail { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+.proposed { background: #fff6dd; padding: 8px 12px; border-radius: 6px; }
+.message { border-top: 1px solid var(--line); padding: 8px 0; }
+.message.out pre { background: #eef5f2; }
+pre { white-space: pre-wrap; font-family: inherit; margin: 6px 0; padding: 8px; border-radius: 6px; }
+.kb-section { margin-bottom: 24px; }
+.kb-entry { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+.kb-entry h4 { margin: 0 0 8px; }
+textarea { width: 100%; font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 8px; }
+form.login {
+  max-width: 320px; margin: 15vh auto; display: flex; flex-direction: column; gap: 12px;
+  background: #fff; padding: 24px; border-radius: 8px; border: 1px solid var(--line);
+}
+form.login label { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; }
+form.login input { font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }

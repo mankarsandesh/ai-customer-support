@@ -1,0 +1,13 @@
+.env
+.git
+.venv
+credentials.json
+token.json
+supabase
+evals
+tests
+playground
+knowledge_base
+dashboard/node_modules
+dashboard/dist
+**/__pycache__
