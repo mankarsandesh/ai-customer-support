@@ -18,6 +18,9 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 COPY app/ ./app/
+COPY scripts/ ./scripts/
+COPY knowledge_base/ ./knowledge_base/
+COPY supabase/migrations/ ./supabase/migrations/
 COPY --from=dashboard /dashboard/dist ./dashboard/dist
 RUN useradd --create-home appuser
 USER appuser

@@ -1,5 +1,9 @@
+from app.ai.context import CompanyContext
 from app.ai.decide import decide
-from app.ai.schemas import AgentReply, Classification, Issue
+from app.ai.knowledge import FileKnowledgeBase, file_company
+from app.ai.schemas import AgentReply, Classification
+
+CTX = CompanyContext(file_company(), FileKnowledgeBase())
 
 
 def cls(**kw):
@@ -17,11 +21,12 @@ def reply(**kw):
 def run(c=None, a=None, **kw):
     calls = []
 
-    def draft(email, classification, kb):
+    def draft(email, classification, ctx):
+        assert ctx is CTX
         calls.append(email)
         return a or reply()
 
-    d = decide("email", classify=lambda e: c or cls(), draft=draft, **kw)
+    d = decide("email", CTX, classify=lambda e, ctx: c or cls(), draft=draft, **kw)
     return d, calls
 
 
@@ -54,16 +59,19 @@ def test_not_enough_information_escalates():
     assert d.action == "escalate"
 
 
-def test_team_step_escalates_with_proposed_action():
-    issue = Issue(product="shelving", problem="missing-hardware", order_number="111")
-    d, _ = run(a=reply(issue=issue))
+def test_team_action_escalates_with_proposed_action():
+    d, _ = run(a=reply(needs_team_action=True, proposed_action="Ship a hardware kit", order_number="111"))
     assert d.action == "escalate"
     assert d.proposed_action == "Ship a hardware kit (order 111)"
 
 
-def test_customer_facing_step_is_sent():
-    issue = Issue(product="paddle-board", problem="slow-leak")
-    d, _ = run(a=reply(issue=issue, reply="Please do the valve check."))
+def test_team_action_without_a_step_still_escalates():
+    d, _ = run(a=reply(needs_team_action=True))
+    assert d.action == "escalate" and d.proposed_action == "Review the request"
+
+
+def test_customer_facing_fix_is_sent():
+    d, _ = run(a=reply(reply="Please do the valve check."))
     assert d.action == "reply"
 
 

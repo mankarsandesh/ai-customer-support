@@ -34,3 +34,24 @@ export type KbEntry = {
   content: string;
   updated_at: string;
 };
+
+export type Company = {
+  slug: string;
+  name: string;
+  business: string;
+  tone: string;
+  escalation_rules: string;
+  sections: Record<string, string>;
+};
+
+export type Settings = Company & { inbox_connected: boolean };
+
+export type Me = { email: string; company: Company };
+
+export type Decision = {
+  action: "reply" | "escalate";
+  section: string;
+  reply: string;
+  reason: string;
+  proposed_action: string | null;
+};

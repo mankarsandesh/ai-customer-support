@@ -14,8 +14,9 @@ button {
   border-radius: 6px; padding: 6px 12px; cursor: pointer;
 }
 button:disabled { opacity: 0.5; cursor: default; }
-button.active, form.login button { background: var(--accent); color: #fff; border-color: var(--accent); }
-button.link { border: none; background: none; color: var(--accent); }
+button.active, button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.link { border: none; background: none; color: var(--accent); padding: 0 4px; }
+button.danger { color: #b3261e; }
 header {
   display: flex; align-items: center; gap: 24px; padding: 12px 24px;
   background: #fff; border-bottom: 1px solid var(--line);
@@ -50,3 +51,15 @@ form.login {
 }
 form.login label { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; }
 form.login input { font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
+input { font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
+.form { max-width: 720px; display: flex; flex-direction: column; gap: 12px; }
+.form form { display: flex; flex-direction: column; gap: 12px; }
+.form label { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; }
+.form h3 { margin: 16px 0 0; }
+.form > button, .form form > button { align-self: flex-start; }
+.form .actions { justify-content: flex-start; }
+.topic { display: grid; grid-template-columns: 200px 1fr auto; gap: 8px; }
+.kb-section h3 .muted { font-weight: normal; margin-left: 8px; }
+.kb-entry input.title { width: 100%; font-weight: 600; margin-bottom: 8px; }
+.kb-entry.new { border-style: dashed; }
+.result { margin-top: 8px; }

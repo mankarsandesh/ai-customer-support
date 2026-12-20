@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     google_client_secret: str = ""
     google_refresh_token: str = ""
+    # The company whose tickets come from this Gmail inbox.
+    gmail_company_slug: str = "default"
 
     # Supabase Postgres, session pooler connection string (port 5432)
     database_url: str = ""
@@ -27,12 +29,13 @@ class Settings(BaseSettings):
     # When false the pipeline decides but never sends mail (safe first run).
     send_replies: bool = False
 
-    # Business
-    store_name: str = "Harbor & Pine"
-
-    # Dashboard login (HTTP Basic). Empty password rejects every login.
-    dashboard_username: str = "admin"
-    dashboard_password: str = ""
+    # Dashboard accounts
+    allow_signup: bool = True
+    # Browsers only send Secure cookies over HTTPS (and http://localhost in most browsers).
+    session_cookie_secure: bool = True
+    session_days: int = 14
+    max_login_failures: int = 10
+    lockout_minutes: int = 15
 
 
 @lru_cache

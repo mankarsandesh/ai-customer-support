@@ -2,6 +2,7 @@ import pytest
 
 from app import pipeline
 from app.ai.schemas import Decision
+from app.domain import Company
 from tests.test_gmail import msg
 
 
@@ -42,13 +43,14 @@ class FakeDb:
         self.calls: list[tuple] = []
         self.attempts = 0
 
-    def start_event(self, mid):
+    def start_event(self, company_id, mid):
+        assert company_id == COMPANY.id
         return self.claim
 
-    def finish_event(self, mid, status, result=None):
+    def finish_event(self, company_id, mid, status, result=None):
         self.calls.append(("finish", status, result))
 
-    def fail_event(self, mid, error):
+    def fail_event(self, company_id, mid, error):
         self.attempts += 1
         self.calls.append(("fail", error))
         return self.attempts
@@ -59,7 +61,7 @@ class FakeDb:
     def add_message(self, *a):
         self.calls.append(("message",) + a)
 
-    def update_ticket(self, ticket_id, **kw):
+    def update_ticket(self, company_id, ticket_id, **kw):
         self.calls.append(("ticket", kw))
 
 
@@ -70,15 +72,18 @@ def fake_db(monkeypatch):
     return d
 
 
+COMPANY = Company(id=3, slug="default", name="Harbor & Pine", sections={"shipping": "delivery"})
+
+
 def decision(action="reply", **kw):
-    return lambda email, **_: Decision(
+    return lambda email, ctx, **_: Decision(
         action=action, section="shipping", reply="Hello there", reason="r", **kw
     )
 
 
 def test_reply_is_drafted_when_sending_disabled(fake_db):
     g = FakeGmail(msg())
-    assert pipeline.handle_message(g, "m1", decide=decision()) == "processed"
+    assert pipeline.handle_message(g, "m1", COMPANY, decide=decision()) == "processed"
     assert g.drafts == ["Hello there"] and g.sent == []
     assert ("m1", "ai-processed") in g.labels_added
     assert ("ticket", {"status": "answered", "category": "shipping"}) in fake_db.calls
@@ -87,13 +92,13 @@ def test_reply_is_drafted_when_sending_disabled(fake_db):
 def test_reply_is_sent_when_enabled(fake_db, monkeypatch):
     monkeypatch.setenv("SEND_REPLIES", "true")
     g = FakeGmail(msg())
-    pipeline.handle_message(g, "m1", decide=decision())
+    pipeline.handle_message(g, "m1", COMPANY, decide=decision())
     assert g.sent == ["Hello there"]
 
 
 def test_escalation_labels_thread(fake_db):
     g = FakeGmail(msg())
-    pipeline.handle_message(g, "m1", decide=decision("escalate", proposed_action="Ship pump"))
+    pipeline.handle_message(g, "m1", COMPANY, decide=decision("escalate", proposed_action="Ship pump"))
     assert ("m1", "needs-human") in g.labels_added
     assert ("ticket", {"status": "escalated", "category": "shipping",
                        "proposed_action": "Ship pump"}) in fake_db.calls
@@ -109,7 +114,7 @@ def test_escalation_labels_thread(fake_db):
 def test_own_and_automated_mail_is_skipped(fake_db, message):
     g = FakeGmail(message)
     called = []
-    status = pipeline.handle_message(g, "m1", decide=lambda *a, **k: called.append(1))
+    status = pipeline.handle_message(g, "m1", COMPANY, decide=lambda *a, **k: called.append(1))
     assert status == "skipped" and called == []
     assert g.sent == g.drafts == []
 
@@ -117,14 +122,14 @@ def test_own_and_automated_mail_is_skipped(fake_db, message):
 def test_escalated_thread_is_left_to_humans(fake_db):
     g = FakeGmail(msg(), escalated=True)
     called = []
-    assert pipeline.handle_message(g, "m1", decide=lambda *a, **k: called.append(1)) == "skipped"
+    assert pipeline.handle_message(g, "m1", COMPANY, decide=lambda *a, **k: called.append(1)) == "skipped"
     assert called == []
 
 
 def test_duplicate_is_not_processed_again(fake_db):
     fake_db.claim = None
     g = FakeGmail(msg())
-    assert pipeline.handle_message(g, "m1", decide=decision()) == "duplicate"
+    assert pipeline.handle_message(g, "m1", COMPANY, decide=decision()) == "duplicate"
     assert g.drafts == []
 
 
@@ -134,8 +139,8 @@ def test_failures_retry_then_stop(fake_db):
     def boom(*a, **k):
         raise RuntimeError("model down")
 
-    assert pipeline.handle_message(g, "m1", decide=boom) == "failed"
+    assert pipeline.handle_message(g, "m1", COMPANY, decide=boom) == "failed"
     assert g.labels_added == []  # retried on the next poll
-    pipeline.handle_message(g, "m1", decide=boom)
-    pipeline.handle_message(g, "m1", decide=boom)
+    pipeline.handle_message(g, "m1", COMPANY, decide=boom)
+    pipeline.handle_message(g, "m1", COMPANY, decide=boom)
     assert g.labels_added == [("m1", "ai-processed")]  # gave up after 3
