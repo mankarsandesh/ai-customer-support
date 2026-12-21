@@ -1,0 +1,21 @@
+# The demo company. `uv run python -m scripts.seed_knowledge_base` loads this file and the
+# Markdown files next to it into the company whose slug is GMAIL_COMPANY_SLUG.
+
+name = "Harbor & Pine"
+business = "a small online store selling inflatable paddle boards and flat-pack shelving through Amazon"
+
+tone = """
+Write like a friendly, practical person at a small company. Short sentences, plain words, \
+no jargon. Use the customer's first name when it is known. Thank the customer in one short \
+line, answer the question, then say what happens next. Keep replies under 150 words. \
+Sign off with "Warm regards, the Harbor & Pine team"."""
+
+escalation_rules = """
+Hand the email to a colleague when the customer asks about a bulk, business or wholesale order."""
+
+# Topics customers write about. Each topic is one Markdown file of the same name.
+[sections]
+paddle-boards = "board sizes, contents, inflation, leaks, accessories"
+shelving = "shelving models, assembly, and damaged or missing shelving panels and hardware"
+returns-and-warranty = "returning an item, warranty cover, damaged on arrival in general"
+shipping = "delivery times, tracking, replacement part delivery"

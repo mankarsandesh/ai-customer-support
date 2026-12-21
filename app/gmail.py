@@ -25,9 +25,9 @@ Message = dict[str, Any]
 
 
 class Gmail:
-    def __init__(self, service: Any | None = None) -> None:
+    def __init__(self, service: Any | None = None, refresh_token: str | None = None) -> None:
         if service is None:
-            service = _build_service()
+            service = _build_service(refresh_token)
         self.service = service
         self.address = (
             self.service.users().getProfile(userId="me").execute()["emailAddress"].lower()
@@ -103,14 +103,15 @@ class Gmail:
         )
 
 
-def _build_service() -> Any:
+def _build_service(refresh_token: str | None = None) -> Any:
+    """Gmail API client for `refresh_token`, or for the .env inbox (GOOGLE_REFRESH_TOKEN) when None."""
     from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build
 
     s = get_settings()
     creds = Credentials(
         token=None,
-        refresh_token=s.google_refresh_token,
+        refresh_token=refresh_token or s.google_refresh_token,
         client_id=s.google_client_id,
         client_secret=s.google_client_secret,
         token_uri=TOKEN_URI,
@@ -189,11 +190,11 @@ def is_automated(message: Message) -> bool:
     return bool(_AUTOMATED_SENDERS.match(sender_address(message)))
 
 
-def format_thread(thread: dict[str, Any], own_address: str, store_name: str = "Support") -> str:
+def format_thread(thread: dict[str, Any], own_address: str, company_name: str = "Support") -> str:
     """Render a thread oldest first, as the AI sees it."""
     blocks = []
     for m in thread.get("messages", []):
-        role = f"{store_name} support" if sender_address(m) == own_address.lower() else "Customer"
+        role = f"{company_name} support" if sender_address(m) == own_address.lower() else "Customer"
         subject = get_headers(m).get("subject", "")
         blocks.append(f"--- {role} ---\nSubject: {subject}\n\n{strip_quoted(get_body(m))}")
     return "\n\n".join(blocks)

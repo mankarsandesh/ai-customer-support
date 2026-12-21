@@ -11,3 +11,6 @@ Screws, dowels, cam locks and the wall anchor come in a sealed hardware bag. Sta
 
 ## Assembly tips
 Assembly takes about 40 minutes with two people. Hand-tighten cam locks a quarter turn only, as overtightening cracks the panel. Always use the wall anchor for HP-S5 and HP-C9, because tall units can tip.
+
+## Problems and what happens next
+A missing screw, dowel or other hardware is solved by sending a new hardware kit. A unit in the wrong finish is exchanged for the correct finish. When one or two panels arrive damaged we send those panels, and when three or more are damaged, or the frame itself is damaged, we send a full replacement unit. We need the order number, and for damaged panels the part numbers, before we can send anything.

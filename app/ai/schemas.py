@@ -4,25 +4,12 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-Section = Literal["paddle-boards", "shelving", "returns-and-warranty", "shipping", "other"]
 Action = Literal["reply", "escalate"]
-
-Product = Literal["paddle-board", "shelving", "none"]
-Problem = Literal[
-    "none",
-    "missing-accessory",
-    "slow-leak",
-    "seam-split",
-    "missing-hardware",
-    "wrong-finish",
-    "damaged-frame",
-    "damaged-panels",
-    "other",
-]
+OTHER = "other"
 
 
 class Classification(BaseModel):
-    section: Section = Field(description="Knowledge base section the email is about.")
+    section: str = Field(description="The topic the email is about, one of the listed topics.")
     language: str = Field(description="ISO 639-1 code of the customer's language, e.g. 'en'.")
     needs_human: bool = Field(description="True when any escalation rule applies.")
     reason: str = Field(description="One sentence explaining the classification.")
@@ -31,21 +18,6 @@ class Classification(BaseModel):
             "A short, friendly note in the customer's language saying a colleague will "
             "look at their message within one working day. Promise nothing else."
         )
-    )
-
-
-class Issue(BaseModel):
-    product: Product = "none"
-    problem: Problem = "none"
-    order_number: str | None = None
-    days_since_delivery: int | None = Field(
-        default=None, description="Days between delivery and the email, if the customer said."
-    )
-    valve_checked: bool = Field(
-        default=False, description="True if the customer already did the valve check."
-    )
-    part_numbers: list[str] = Field(
-        default_factory=list, description="Damaged shelving panel part numbers, e.g. S-03."
     )
 
 
@@ -59,12 +31,23 @@ class AgentReply(BaseModel):
     promises_an_action: bool = Field(
         description="True if the reply promises a refund, shipment, replacement, date or call."
     )
-    issue: Issue = Field(default_factory=Issue)
+    needs_team_action: bool = Field(
+        default=False,
+        description=(
+            "True when, by the knowledge base, the team must do something the reply cannot: "
+            "ship a part, replace or exchange an item, issue a refund, check an order."
+        ),
+    )
+    proposed_action: str | None = Field(
+        default=None,
+        description="When needs_team_action is true: the next step for the team, e.g. 'Ship a pump'.",
+    )
+    order_number: str | None = Field(default=None, description="The order number, if the customer gave one.")
 
 
 class Decision(BaseModel):
     action: Action
-    section: Section
+    section: str
     reply: str = Field(description="What is sent to the customer: answer or acknowledgement.")
     reason: str
     proposed_action: str | None = Field(

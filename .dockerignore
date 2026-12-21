@@ -2,12 +2,10 @@
 .git
 .venv
 credentials.json
+scripts/get_refresh_token.py
 token.json
-supabase
 evals
 tests
-playground
-knowledge_base
 dashboard/node_modules
 dashboard/dist
 **/__pycache__

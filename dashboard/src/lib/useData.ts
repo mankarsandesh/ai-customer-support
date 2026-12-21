@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, Unauthorized } from "./api";
+import type { Company } from "./types";
 
 export function useData<T>(path: string | null, onUnauthorized: () => void) {
   const [data, setData] = useState<T | null>(null);
@@ -12,7 +13,7 @@ export function useData<T>(path: string | null, onUnauthorized: () => void) {
       setError(null);
     } catch (e) {
       if (e instanceof Unauthorized) onUnauthorized();
-      else setError(String(e));
+      else setError(e instanceof Error ? e.message : String(e));
     }
   }, [path, onUnauthorized]);
 
@@ -20,7 +21,21 @@ export function useData<T>(path: string | null, onUnauthorized: () => void) {
     reload();
   }, [reload]);
 
-  return { data, error, reload };
+  return { data, error, reload, setData };
 }
 
-export type PageProps = { onUnauthorized: () => void };
+export type PageProps = {
+  onUnauthorized: () => void;
+  onCompanyChange: (company: Company) => void;
+};
+
+/** Run an API call, reporting a lost session and returning the error text on failure. */
+export async function attempt(fn: () => Promise<unknown>, onUnauthorized: () => void): Promise<string | null> {
+  try {
+    await fn();
+    return null;
+  } catch (e) {
+    if (e instanceof Unauthorized) onUnauthorized();
+    return e instanceof Error ? e.message : String(e);
+  }
+}

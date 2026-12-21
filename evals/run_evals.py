@@ -1,7 +1,8 @@
 """Run the golden emails through `decide` and check section and action.
 
-Uses the real models (needs ANTHROPIC_API_KEY) but no Gmail. Reads the
-Markdown knowledge base by default; pass --db to read Supabase instead.
+Uses the real models (needs ANTHROPIC_API_KEY) but no Gmail. Reads the demo company
+from knowledge_base/ by default; pass --db to read the GMAIL_COMPANY_SLUG company
+from Supabase instead.
 
     uv run python -m evals.run_evals
     AGENT_MODEL=anthropic:claude-haiku-5-5 uv run python -m evals.run_evals
@@ -13,8 +14,9 @@ from dataclasses import dataclass
 from pydantic_evals import Case, Dataset
 from pydantic_evals.evaluators import Evaluator, EvaluatorContext
 
+from app.ai.context import CompanyContext
 from app.ai.decide import decide
-from app.ai.knowledge import DbKnowledgeBase, FileKnowledgeBase
+from app.ai.knowledge import DbKnowledgeBase, FileKnowledgeBase, file_company
 from app.ai.schemas import Decision
 from evals.golden_emails import GOLDEN_EMAILS
 
@@ -32,7 +34,13 @@ class ActionMatches(Evaluator[str, Decision, dict]):
 
 
 def main() -> None:
-    kb = DbKnowledgeBase() if "--db" in sys.argv else FileKnowledgeBase()
+    if "--db" in sys.argv:
+        from app.poller import inbox_company
+
+        company = inbox_company()
+        ctx = CompanyContext(company, DbKnowledgeBase(company.id))
+    else:
+        ctx = CompanyContext(file_company(), FileKnowledgeBase())
     dataset = Dataset(
         name="golden-emails",
         cases=[
@@ -46,7 +54,7 @@ def main() -> None:
     async def task(email: str) -> Decision:
         import asyncio
 
-        return await asyncio.to_thread(decide, email, kb=kb)
+        return await asyncio.to_thread(decide, email, ctx)
 
     report = dataset.evaluate_sync(task, max_concurrency=4)
     report.print(include_input=False, include_output=True)

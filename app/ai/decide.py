@@ -8,8 +8,7 @@ from collections.abc import Callable
 
 from app.ai import agent as agent_mod
 from app.ai import classifier as classifier_mod
-from app.ai.knowledge import KnowledgeBase
-from app.ai.rules import describe, resolve
+from app.ai.context import CompanyContext
 from app.ai.schemas import AgentReply, Classification, Decision
 
 DEFAULT_ACK = (
@@ -17,22 +16,22 @@ DEFAULT_ACK = (
     "within one working day.\n\nWarm regards, the support team"
 )
 
-Classify = Callable[[str], Classification]
-Draft = Callable[[str, Classification, KnowledgeBase | None], AgentReply]
+Classify = Callable[[str, CompanyContext], Classification]
+Draft = Callable[[str, Classification, CompanyContext], AgentReply]
 
 
 def decide(
     email: str,
+    ctx: CompanyContext,
     *,
     has_attachments: bool = False,
-    kb: KnowledgeBase | None = None,
     classify: Classify | None = None,
     draft: Draft | None = None,
 ) -> Decision:
     classify = classify or classifier_mod.classify
     draft = draft or agent_mod.draft
 
-    c = classify(email)
+    c = classify(email, ctx)
     ack = c.acknowledgement.strip() or DEFAULT_ACK
 
     def escalate(reason: str, proposed: str | None = None) -> Decision:
@@ -46,15 +45,16 @@ def decide(
     if c.needs_human:
         return escalate(f"Classifier: {c.reason}")
 
-    a = draft(email, c, kb)
+    a = draft(email, c, ctx)
     if a.action == "escalate":
         return escalate(f"Agent: {a.reasoning}")
     if not a.enough_information:
         return escalate(f"Knowledge base does not answer: {a.reasoning}")
-
-    step = resolve(a.issue)
-    if step and not step.customer_facing:
-        return escalate(f"Needs team action: {step.name}", describe(step, a.issue))
+    if a.needs_team_action:
+        proposed = a.proposed_action or "Review the request"
+        if a.order_number:
+            proposed = f"{proposed} (order {a.order_number})"
+        return escalate(f"Needs team action: {a.reasoning}", proposed)
     if a.promises_an_action:
         return escalate("Reply promises an action")
 
