@@ -6,28 +6,21 @@ from fastapi.testclient import TestClient
 from app import db, main
 from app.ai.schemas import Decision
 from app.config import get_settings
-
-
-def signed_in(company_name: str, email: str) -> TestClient:
-    c = TestClient(main.app)
-    r = c.post("/api/auth/register",
-               json={"company_name": company_name, "email": email, "password": "correct-horse-1"})
-    assert r.status_code == 201
-    return c
+from tests.conftest import make_company
 
 
 @pytest.fixture
 def acme(pg, monkeypatch):
     monkeypatch.setenv("SESSION_COOKIE_SECURE", "false")
     get_settings.cache_clear()
-    c = signed_in("Acme", "owner@acme.test")
+    c = make_company("Acme", "owner@acme.test")
     c.put("/api/settings", json={"sections": {"kites": "kite sizes", "shipping": "delivery"}})
     return c
 
 
 @pytest.fixture
 def bolt(acme):
-    return signed_in("Bolt", "owner@bolt.test")
+    return make_company("Bolt", "owner@bolt.test")
 
 
 def test_health_is_public():
@@ -46,7 +39,7 @@ def test_settings_round_trip(acme):
     s = acme.get("/api/settings").json()
     assert r.status_code == 200 and s["business"] == "We sell kites" and s["tone"] == "Cheerful"
     assert s["sections"] == {"kites": "kite sizes", "shipping": "delivery"}
-    assert s["inbox_connected"] is False
+    assert s["inbox"] == {"status": "waiting", "email": None}
 
 
 @pytest.mark.parametrize("bad", ["Kites", "a", "other", "kites!", "x" * 41])
@@ -117,5 +110,58 @@ def test_try_reports_ai_failure_as_502(acme, monkeypatch):
     assert acme.post("/api/try", json={"body": "hi"}).status_code == 502
 
 
-def test_poll_only_for_the_inbox_company(acme):
-    assert acme.post("/api/poll").status_code == 403
+def test_poll_requires_a_connected_inbox(acme):
+    r = acme.post("/api/poll")
+    assert r.status_code == 403 and r.json()["detail"] == "No inbox is connected to this company"
+
+
+def test_inbox_state_reflects_connection(acme):
+    company = db.get_company_by_slug("acme")
+    db.save_gmail_connection(company.id, "support@acme.test", "cipher")
+    assert acme.get("/api/settings").json()["inbox"] == {"status": "connected", "email": "support@acme.test"}
+    db.mark_gmail_needs_reconnect(company.id, "invalid_grant")
+    inbox = acme.get("/api/settings").json()["inbox"]
+    assert inbox == {"status": "needs_reconnect", "email": "support@acme.test"}
+
+
+def test_env_inbox_company_counts_as_connected(acme, monkeypatch):
+    monkeypatch.setenv("GMAIL_COMPANY_SLUG", "acme")
+    monkeypatch.setenv("GOOGLE_REFRESH_TOKEN", "1//env")
+    get_settings.cache_clear()
+    assert acme.get("/api/settings").json()["inbox"] == {"status": "connected", "email": None}
+
+
+@pytest.fixture
+def newco(pg, monkeypatch):
+    monkeypatch.setenv("SESSION_COOKIE_SECURE", "false")
+    get_settings.cache_clear()
+    return make_company("Newco", "owner@newco.test", onboarded=False, category="online-store")
+
+
+def test_onboarding_suggestions_follow_category(newco):
+    s = newco.get("/api/onboarding/suggestions").json()
+    assert "shipping" in s["topics"] and s["tone"]
+
+
+GOOD_ONBOARDING = {"business": "We sell kites", "tone": "Friendly", "escalation_rules": "",
+                   "sections": {"shipping": "delivery"}}
+
+
+@pytest.mark.parametrize("missing", [{"business": "  "}, {"sections": {}}])
+def test_onboarding_complete_requires_business_and_a_topic(newco, missing):
+    r = newco.post("/api/onboarding/complete", json={**GOOD_ONBOARDING, **missing})
+    assert r.status_code == 422
+    assert newco.get("/api/auth/me").json()["company"]["onboarded"] is False
+
+
+def test_onboarding_complete_saves_and_marks_onboarded(newco):
+    r = newco.post("/api/onboarding/complete", json=GOOD_ONBOARDING)
+    assert r.status_code == 200 and r.json()["business"] == "We sell kites"
+    assert r.json()["inbox"]["status"] == "waiting"
+    me = newco.get("/api/auth/me").json()
+    assert me["company"]["onboarded"] is True and me["company"]["sections"] == {"shipping": "delivery"}
+
+
+def test_onboarding_complete_rejects_bad_topic(newco):
+    bad = {**GOOD_ONBOARDING, "sections": {"Bad Topic": "x"}}
+    assert newco.post("/api/onboarding/complete", json=bad).status_code == 422

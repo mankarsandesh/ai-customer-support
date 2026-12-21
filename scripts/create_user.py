@@ -1,7 +1,7 @@
 """Create a dashboard login for an existing company, or reset its password.
 
-New companies sign up in the dashboard. Use this for the company that owns the Gmail
-inbox (slug `default` unless GMAIL_COMPANY_SLUG says otherwise), or to add a colleague.
+New companies are created with scripts.setup_company. Use this to add a colleague to a company,
+or to reset someone's password. Either way the person chooses their own password on next sign-in.
 
     uv run python -m scripts.create_user you@example.com
     uv run python -m scripts.create_user colleague@example.com --company acme
@@ -31,10 +31,11 @@ def main() -> None:
     if existing:
         if existing["company_id"] != company.id:
             raise SystemExit(f"{args.email} already belongs to another company")
-        db.set_password(existing["id"], hash_password(password))
+        db.set_password(existing["id"], hash_password(password), must_change_password=True)
         print(f"Password reset for {args.email} ({company.name})")
     else:
-        db.create_user(company.id, args.email.strip().lower(), hash_password(password))
+        db.create_user(company.id, args.email.strip().lower(), hash_password(password),
+                       must_change_password=True)
         print(f"Created {args.email} for {company.name}")
     print(f"Temporary password: {password}")
 

@@ -1,4 +1,4 @@
-"""Company sign-up, user logins and server-side sessions.
+"""User logins, password changes and server-side sessions. Companies are created by the operator.
 
 The session token lives only in an HttpOnly cookie; the database stores its SHA-256.
 """
@@ -25,7 +25,7 @@ MIN_PASSWORD = 10
 _hasher = PasswordHasher()
 # Compared against when the email is unknown, so both cases take the same time.
 _DUMMY_HASH = _hasher.hash("not-a-real-password")
-_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def hash_password(password: str) -> str:
@@ -82,37 +82,26 @@ class Credentials(BaseModel):
     @classmethod
     def _email(cls, value: str) -> str:
         value = value.strip().lower()
-        if not _EMAIL.match(value):
+        if not EMAIL.match(value):
             raise ValueError("Enter a valid email address")
         return value
 
 
-class Registration(Credentials):
-    company_name: str = Field(min_length=2, max_length=80)
-    password: str = Field(min_length=MIN_PASSWORD, max_length=200)
+class PasswordChange(BaseModel):
+    new_password: str = Field(min_length=MIN_PASSWORD, max_length=200)
+    # Not needed while the user still has the temporary password they just signed in with.
+    current_password: str | None = Field(default=None, max_length=200)
 
-    @field_validator("company_name")
-    @classmethod
-    def _name(cls, value: str) -> str:
-        value = value.strip()
-        if len(value) < 2:
-            raise ValueError("Enter your company name")
-        return value
+
+def _me(user: User) -> dict:
+    return {
+        "email": user.email,
+        "must_change_password": db.must_change_password(user.id),
+        "company": db.get_company(user.company_id).public(),
+    }
 
 
 router = APIRouter(prefix="/api/auth")
-
-
-@router.post("/register", status_code=201)
-def register(body: Registration, response: Response) -> dict:
-    if not get_settings().allow_signup:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Sign-up is closed")
-    if db.email_taken(body.email):
-        raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists")
-    company = db.create_company(unique_slug(body.company_name), body.company_name)
-    user = db.create_user(company.id, body.email, hash_password(body.password))
-    _start_session(response, user)
-    return {"email": user.email, "company": company.public()}
 
 
 @router.post("/login")
@@ -128,7 +117,7 @@ def login(body: Credentials, response: Response) -> dict:
     db.reset_login_failures(row["id"])
     user = User(id=row["id"], company_id=row["company_id"], email=row["email"])
     _start_session(response, user)
-    return {"email": user.email, "company": db.get_company(user.company_id).public()}
+    return _me(user)
 
 
 @router.post("/logout")
@@ -141,4 +130,20 @@ def logout(response: Response, session: Annotated[str | None, Cookie(alias=COOKI
 
 @router.get("/me")
 def me(user: Annotated[User, Depends(current_user)]) -> dict:
-    return {"email": user.email, "company": db.get_company(user.company_id).public()}
+    return _me(user)
+
+
+@router.post("/password")
+def change_password(
+    body: PasswordChange,
+    user: Annotated[User, Depends(current_user)],
+    session: Annotated[str | None, Cookie(alias=COOKIE)] = None,
+) -> dict:
+    if not db.must_change_password(user.id):
+        current = body.current_password or ""
+        if not current or not verify_password(db.get_password_hash(user.id), current):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Current password is wrong")
+    db.set_password(user.id, hash_password(body.new_password), must_change_password=False)
+    if session:
+        db.delete_other_sessions(user.id, token_hash(session))
+    return {"ok": True}

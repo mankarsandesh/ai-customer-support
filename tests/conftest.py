@@ -12,7 +12,8 @@ MIGRATIONS = sorted((Path(__file__).parents[1] / "supabase" / "migrations").glob
 @pytest.fixture(autouse=True)
 def _settings(monkeypatch):
     """Isolate tests from a developer's .env."""
-    for key in ("SEND_REPLIES", "ALLOW_SIGNUP", "GMAIL_COMPANY_SLUG", "SESSION_COOKIE_SECURE"):
+    for key in ("SEND_REPLIES", "GMAIL_COMPANY_SLUG", "SESSION_COOKIE_SECURE", "TOKEN_ENCRYPTION_KEY",
+                "GOOGLE_REFRESH_TOKEN", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
     monkeypatch.setenv("DATABASE_URL", "postgresql://unused.invalid/none")
@@ -38,3 +39,31 @@ def pg(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", url)
     get_settings.cache_clear()
     return url
+
+
+def make_company(name: str, owner_email: str, password: str = "correct-horse-1", onboarded: bool = True,
+                 category: str = "online-store"):
+    """Provision a company like scripts.setup_company does, then sign its owner in.
+
+    The owner's password is set to `password` with the change-password flag cleared, unless
+    password is None: then the temporary password is kept and returned on the client as `.temp_password`.
+    """
+    from fastapi.testclient import TestClient
+
+    from app import auth, db, main, provisioning
+
+    domain = owner_email.split("@")[1]
+    company, temp = provisioning.create_company_with_owner(name, category, f"support@{domain}", owner_email)
+    if onboarded:
+        db.mark_onboarded(company.id)
+    if password is None:
+        password = temp
+    else:
+        user = db.get_user_by_email(owner_email)
+        db.set_password(user["id"], auth.hash_password(password))
+    client = TestClient(main.app)
+    r = client.post("/api/auth/login", json={"email": owner_email, "password": password})
+    assert r.status_code == 200, r.text
+    client.temp_password = temp
+    client.company = company
+    return client

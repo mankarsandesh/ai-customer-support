@@ -3,36 +3,23 @@ import { send } from "../lib/api";
 import type { Me } from "../lib/types";
 import { Button, ErrorText, Field, Icon, inputCls, ThemeToggle } from "../components/ui";
 
-type Mode = "login" | "register";
-
 export default function Login({ onLogin }: { onLogin: (me: Me) => void }) {
-  const [mode, setMode] = useState<Mode>("login");
-  const [companyName, setCompanyName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const registering = mode === "register";
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      const me = registering
-        ? await send<Me>("/auth/register", "POST", { company_name: companyName, email, password })
-        : await send<Me>("/auth/login", "POST", { email, password });
-      onLogin(me);
+      onLogin(await send<Me>("/auth/login", "POST", { email, password }));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
-  }
-
-  function switchTo(next: Mode) {
-    setMode(next);
-    setError(null);
   }
 
   return (
@@ -80,30 +67,21 @@ export default function Login({ onLogin }: { onLogin: (me: Me) => void }) {
       <section className="relative flex items-center justify-center px-6 py-16">
         <ThemeToggle className="absolute top-4 right-4" />
         <form onSubmit={submit} className="w-full max-w-sm animate-enter">
-          <h1 className="text-headline-lg">{registering ? "Create your company account" : "Sign in"}</h1>
-          <p className="mt-1 text-body-md text-on-surface-variant">
-            {registering ? "Set up a support desk for your company." : "Welcome back to your support desk."}
-          </p>
+          <h1 className="text-headline-lg">Sign in</h1>
+          <p className="mt-1 text-body-md text-on-surface-variant">Welcome to your support desk.</p>
 
           <div className="mt-8 flex flex-col gap-4">
-            {registering && (
-              <Field label="Company name">
-                <input className={inputCls} value={companyName} onChange={(e) => setCompanyName(e.target.value)}
-                  required autoFocus />
-              </Field>
-            )}
             <Field label="Email">
               <input className={inputCls} type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-                autoComplete="email" required />
+                autoComplete="email" required autoFocus />
             </Field>
-            <Field label="Password" hint={registering ? "At least 10 characters." : undefined}>
+            <Field label="Password">
               <input
                 className={inputCls}
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                autoComplete={registering ? "new-password" : "current-password"}
-                minLength={registering ? 10 : undefined}
+                autoComplete="current-password"
                 required
               />
             </Field>
@@ -111,19 +89,12 @@ export default function Login({ onLogin }: { onLogin: (me: Me) => void }) {
             {error && <ErrorText>{error}</ErrorText>}
 
             <Button type="submit" variant="primary" disabled={busy} className="mt-2 h-10 w-full">
-              {busy ? "Please wait…" : registering ? "Create account" : "Sign in"}
+              {busy ? "Please wait…" : "Sign in"}
             </Button>
           </div>
 
           <p className="mt-6 text-center text-body-sm text-on-surface-variant">
-            {registering ? "Already have an account? " : "New here? "}
-            <button
-              type="button"
-              className="text-label-lg text-on-surface underline decoration-outline-variant underline-offset-4 hover:decoration-primary"
-              onClick={() => switchTo(registering ? "login" : "register")}
-            >
-              {registering ? "Sign in" : "Create a company account"}
-            </button>
+            Accounts are set up by your provider. Ask them if you need a login or a password reset.
           </p>
         </form>
       </section>

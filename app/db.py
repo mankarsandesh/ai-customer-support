@@ -33,11 +33,43 @@ def connect() -> Iterator[psycopg.Connection]:
 COMPANY_FIELDS = ("name", "business", "tone", "escalation_rules", "sections")
 
 
-def create_company(slug: str, name: str) -> Company:
+def create_company(
+    slug: str, name: str, category: str = "other", support_email: str | None = None,
+    onboarded: bool = True,
+) -> Company:
     with connect() as conn:
         row = conn.execute(
-            "insert into companies (slug, name) values (%s, %s) returning *", (slug, name)
+            "insert into companies (slug, name, category, support_email, onboarded_at) "
+            "values (%s, %s, %s, %s, case when %s then now() end) returning *",
+            (slug, name, category, support_email, onboarded),
         ).fetchone()
+    return Company.from_row(row)
+
+
+def list_companies() -> list[Company]:
+    with connect() as conn:
+        rows = conn.execute("select * from companies order by name").fetchall()
+    return [Company.from_row(r) for r in rows]
+
+
+def set_support_email(company_id: int, email: str) -> Company:
+    with connect() as conn:
+        row = conn.execute(
+            "update companies set support_email = %s where id = %s returning *", (email, company_id)
+        ).fetchone()
+    if row is None:
+        raise LookupError(f"No company {company_id}")
+    return Company.from_row(row)
+
+
+def mark_onboarded(company_id: int) -> Company:
+    with connect() as conn:
+        row = conn.execute(
+            "update companies set onboarded_at = coalesce(onboarded_at, now()) where id = %s returning *",
+            (company_id,),
+        ).fetchone()
+    if row is None:
+        raise LookupError(f"No company {company_id}")
     return Company.from_row(row)
 
 
@@ -80,12 +112,14 @@ def update_company(company_id: int, **fields: Any) -> Company:
 # ------------------------------------------------------- users and sessions
 
 
-def create_user(company_id: int, email: str, password_hash: str) -> User:
+def create_user(
+    company_id: int, email: str, password_hash: str, must_change_password: bool = False
+) -> User:
     with connect() as conn:
         row = conn.execute(
-            "insert into users (company_id, email, password_hash) values (%s, %s, %s) "
-            "returning id, company_id, email",
-            (company_id, email, password_hash),
+            "insert into users (company_id, email, password_hash, must_change_password) "
+            "values (%s, %s, %s, %s) returning id, company_id, email",
+            (company_id, email, password_hash, must_change_password),
         ).fetchone()
     return User(**row)
 
@@ -124,12 +158,26 @@ def reset_login_failures(user_id: int) -> None:
         conn.execute("update users set failed_logins = 0, locked_until = null where id = %s", (user_id,))
 
 
-def set_password(user_id: int, password_hash: str) -> None:
+def set_password(user_id: int, password_hash: str, must_change_password: bool = False) -> None:
     with connect() as conn:
         conn.execute(
-            "update users set password_hash = %s, failed_logins = 0, locked_until = null where id = %s",
-            (password_hash, user_id),
+            "update users set password_hash = %s, must_change_password = %s, failed_logins = 0, "
+            "locked_until = null where id = %s",
+            (password_hash, must_change_password, user_id),
         )
+
+
+def must_change_password(user_id: int) -> bool:
+    with connect() as conn:
+        row = conn.execute("select must_change_password from users where id = %s", (user_id,)).fetchone()
+    return bool(row and row["must_change_password"])
+
+
+def get_password_hash(user_id: int) -> str:
+    with connect() as conn:
+        return conn.execute("select password_hash from users where id = %s", (user_id,)).fetchone()[
+            "password_hash"
+        ]
 
 
 def create_session(user_id: int, token_hash: str, expires_at: datetime) -> None:
@@ -155,6 +203,69 @@ def delete_session(token_hash: str) -> None:
         conn.execute("delete from sessions where token_hash = %s", (token_hash,))
 
 
+def delete_other_sessions(user_id: int, keep_token_hash: str) -> None:
+    with connect() as conn:
+        conn.execute(
+            "delete from sessions where user_id = %s and token_hash <> %s", (user_id, keep_token_hash)
+        )
+
+
+# ------------------------------------------------------- gmail connections
+
+
+def save_gmail_connection(company_id: int, email: str, refresh_token_encrypted: str) -> None:
+    with connect() as conn:
+        conn.execute(
+            """
+            insert into gmail_connections (company_id, email, refresh_token_encrypted)
+            values (%s, %s, %s)
+            on conflict (company_id) do update set
+                email = excluded.email, refresh_token_encrypted = excluded.refresh_token_encrypted,
+                status = 'connected', last_error = null, connected_at = now(), updated_at = now()
+            """,
+            (company_id, email, refresh_token_encrypted),
+        )
+
+
+def get_gmail_connection(company_id: int) -> dict[str, Any] | None:
+    with connect() as conn:
+        return conn.execute(
+            "select * from gmail_connections where company_id = %s", (company_id,)
+        ).fetchone()
+
+
+def list_connected_companies() -> list[tuple[Company, dict[str, Any]]]:
+    with connect() as conn:
+        rows = conn.execute(
+            "select c.*, g.email as gmail_email, g.refresh_token_encrypted, g.status as gmail_status "
+            "from gmail_connections g join companies c on c.id = g.company_id "
+            "where g.status = 'connected' order by c.name"
+        ).fetchall()
+    return [
+        (
+            Company.from_row(r),
+            {"email": r["gmail_email"], "refresh_token_encrypted": r["refresh_token_encrypted"],
+             "status": r["gmail_status"]},
+        )
+        for r in rows
+    ]
+
+
+def mark_gmail_needs_reconnect(company_id: int, error: str) -> None:
+    with connect() as conn:
+        conn.execute(
+            "update gmail_connections set status = 'needs_reconnect', last_error = %s, updated_at = now() "
+            "where company_id = %s",
+            (error[:2000], company_id),
+        )
+
+
+def delete_gmail_connection(company_id: int) -> bool:
+    with connect() as conn:
+        cur = conn.execute("delete from gmail_connections where company_id = %s", (company_id,))
+    return cur.rowcount > 0
+
+
 # ------------------------------------------------------------------ events
 
 
@@ -168,7 +279,7 @@ def start_event(company_id: int, message_id: str) -> int | None:
         row = conn.execute(
             """
             insert into events (company_id, gmail_message_id) values (%s, %s)
-            on conflict (gmail_message_id) do update
+            on conflict (company_id, gmail_message_id) do update
                 set status = 'processing', attempts = events.attempts + 1,
                     error = null, updated_at = now()
                 where events.status = 'failed'
@@ -217,7 +328,7 @@ def upsert_ticket(company_id: int, thread_id: str, customer_email: str, subject:
             """
             insert into tickets (company_id, gmail_thread_id, customer_email, subject)
             values (%s, %s, %s, %s)
-            on conflict (gmail_thread_id) do update set updated_at = now()
+            on conflict (company_id, gmail_thread_id) do update set updated_at = now()
             returning id
             """,
             (company_id, thread_id, customer_email, subject),
@@ -251,7 +362,7 @@ def add_message(
     with connect() as conn:
         conn.execute(
             "insert into messages (company_id, ticket_id, gmail_message_id, direction, sender, body) "
-            "values (%s, %s, %s, %s, %s, %s) on conflict (gmail_message_id) do nothing",
+            "values (%s, %s, %s, %s, %s, %s) on conflict (company_id, gmail_message_id) do nothing",
             (company_id, ticket_id, message_id, direction, sender, body),
         )
 

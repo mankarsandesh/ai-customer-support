@@ -1,16 +1,62 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { FormEvent, useEffect, useState, type ReactNode } from "react";
 import { send } from "../lib/api";
+import { CATEGORY_LABELS } from "../lib/categories";
 import type { Settings as SettingsData } from "../lib/types";
 import { attempt, PageProps, useData } from "../lib/useData";
-import { Button, Card, cx, ErrorText, Field, inputCls, Page, PageHeader, StatusPill } from "../components/ui";
+import { InboxStatus } from "../components/InboxStatus";
+import { toSections, toTopics, TopicsEditor, type Topic } from "../components/TopicsEditor";
+import { Button, Card, cx, ErrorText, Field, inputCls, Page, PageHeader } from "../components/ui";
 
-type Topic = { slug: string; about: string };
+const MIN_PASSWORD = 10;
 
-const toTopics = (sections: Record<string, string>): Topic[] =>
-  Object.entries(sections).map(([slug, about]) => ({ slug, about }));
+function ChangePassword({ onUnauthorized }: { onUnauthorized: () => void }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-const slugify = (s: string) =>
-  s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setStatus(null);
+    if (next !== confirm) return setError("The two new passwords don't match.");
+    const err = await attempt(
+      () => send("/auth/password", "POST", { current_password: current, new_password: next }),
+      onUnauthorized,
+    );
+    setError(err);
+    if (!err) {
+      setCurrent("");
+      setNext("");
+      setConfirm("");
+      setStatus("Password changed. Other devices were signed out.");
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-4">
+      <Field label="Current password">
+        <input className={inputCls} type="password" autoComplete="current-password" required
+          value={current} onChange={(e) => setCurrent(e.target.value)} />
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="New password" hint={`At least ${MIN_PASSWORD} characters.`}>
+          <input className={inputCls} type="password" autoComplete="new-password" required minLength={MIN_PASSWORD}
+            value={next} onChange={(e) => setNext(e.target.value)} />
+        </Field>
+        <Field label="Confirm new password">
+          <input className={inputCls} type="password" autoComplete="new-password" required minLength={MIN_PASSWORD}
+            value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+        </Field>
+      </div>
+      {error && <ErrorText>{error}</ErrorText>}
+      <div className="flex items-center justify-end gap-3">
+        {status && <span className="text-body-sm text-on-surface-variant">{status}</span>}
+        <Button type="submit" disabled={!current || next.length < MIN_PASSWORD || !confirm}>Change password</Button>
+      </div>
+    </form>
+  );
+}
 
 function Group({ title, description, aside, children }: {
   title: string; description: ReactNode; aside?: ReactNode; children?: ReactNode;
@@ -48,15 +94,10 @@ export default function Settings({ onUnauthorized, onCompanyChange }: PageProps)
     setTopics(toTopics(data.sections));
   }, [data]);
 
-  const setTopic = (i: number, patch: Partial<Topic>) =>
-    setTopics((ts) => ts.map((t, j) => (j === i ? { ...t, ...patch } : t)));
-
   async function save() {
     setStatus("Saving…");
     setFailure(null);
-    const sections = Object.fromEntries(
-      topics.filter((t) => t.slug.trim()).map((t) => [slugify(t.slug), t.about.trim()]),
-    );
+    const sections = toSections(topics);
     const err = await attempt(async () => {
       const saved = await send<SettingsData>("/settings", "PUT", {
         name, business, tone, escalation_rules: rules, sections,
@@ -77,6 +118,16 @@ export default function Settings({ onUnauthorized, onCompanyChange }: PageProps)
 
       <div className="space-y-5 pb-4">
         <Group title="Company" description="Who you are and who writes to you.">
+          <dl className="grid gap-4 rounded-lg bg-surface-low px-4 py-3 text-body-sm sm:grid-cols-2">
+            <div>
+              <dt className="text-on-surface-variant">Category</dt>
+              <dd className="mt-0.5 text-label-lg">{CATEGORY_LABELS[data.category] ?? data.category}</dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-on-surface-variant">Support email</dt>
+              <dd className="mt-0.5 truncate text-label-lg">{data.support_email ?? "Not set"}</dd>
+            </div>
+          </dl>
           <Field label="Company name">
             <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
@@ -105,47 +156,16 @@ export default function Settings({ onUnauthorized, onCompanyChange }: PageProps)
           title="Topics"
           description="What customers write about. Each topic gets its own entries in the knowledge base."
         >
-          {topics.length > 0 && (
-            <div className="overflow-hidden rounded-lg border border-outline-variant">
-              <div className="hidden grid-cols-[180px_1fr_32px] gap-3 border-b border-outline-variant bg-surface-low px-3 py-2 text-label-sm text-on-surface-variant sm:grid">
-                <span>Topic</span>
-                <span>What belongs in it</span>
-              </div>
-              <ul className="divide-y divide-outline-variant">
-                {topics.map((t, i) => (
-                  <li key={i} className="grid gap-2 p-3 sm:grid-cols-[180px_1fr_32px] sm:items-center sm:gap-3">
-                    <input className={cx(inputCls, "font-mono text-mono-sm")} value={t.slug} placeholder="shipping"
-                      aria-label="Topic name"
-                      onChange={(e) => setTopic(i, { slug: e.target.value })}
-                      onBlur={(e) => setTopic(i, { slug: slugify(e.target.value) })} />
-                    <input className={inputCls} value={t.about} placeholder="delivery times, tracking, costs"
-                      aria-label="What belongs in it" onChange={(e) => setTopic(i, { about: e.target.value })} />
-                    <Button variant="ghost" size="sm" icon="x" className="justify-self-end hover:text-error"
-                      aria-label={`Remove ${t.slug || "topic"}`}
-                      onClick={() => setTopics((ts) => ts.filter((_, j) => j !== i))} />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          <Button className="self-start" icon="plus" onClick={() => setTopics((ts) => [...ts, { slug: "", about: "" }])}>
-            Add topic
-          </Button>
+          <TopicsEditor topics={topics} onChange={setTopics} />
         </Group>
 
-        <Group
-          title="Inbox"
-          description={
-            data.inbox_connected
-              ? "New emails are answered using these settings."
-              : "Use “Try an email” to test answers until an inbox is connected."
-          }
-          aside={
-            <StatusPill tone={data.inbox_connected ? "success" : "neutral"}>
-              {data.inbox_connected ? "Gmail connected" : "Not connected"}
-            </StatusPill>
-          }
-        />
+        <Group title="Inbox" description="Where new customer emails come from.">
+          <InboxStatus inbox={data.inbox} supportEmail={data.support_email} />
+        </Group>
+
+        <Group title="Password" description="Change the password you sign in with.">
+          <ChangePassword onUnauthorized={onUnauthorized} />
+        </Group>
       </div>
 
       <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-3 border-t border-outline-variant bg-surface/90 py-3 backdrop-blur">

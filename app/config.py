@@ -29,8 +29,10 @@ class Settings(BaseSettings):
     # When false the pipeline decides but never sends mail (safe first run).
     send_replies: bool = False
 
-    # Dashboard accounts
-    allow_signup: bool = True
+    # Fernet key that encrypts each company's Gmail refresh token in the database.
+    token_encryption_key: str = ""
+
+    # Dashboard accounts (created by the operator; there is no public sign-up)
     # Browsers only send Secure cookies over HTTPS (and http://localhost in most browsers).
     session_cookie_secure: bool = True
     session_days: int = 14

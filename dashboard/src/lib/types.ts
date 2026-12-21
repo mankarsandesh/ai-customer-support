@@ -42,11 +42,18 @@ export type Company = {
   tone: string;
   escalation_rules: string;
   sections: Record<string, string>;
+  category: string;
+  support_email: string | null;
+  onboarded: boolean;
 };
 
-export type Settings = Company & { inbox_connected: boolean };
+export type Inbox = { status: "connected" | "waiting" | "needs_reconnect"; email: string | null };
 
-export type Me = { email: string; company: Company };
+export type Settings = Company & { inbox: Inbox };
+
+export type Me = { email: string; must_change_password: boolean; company: Company };
+
+export type Suggestions = { tone: string; topics: Record<string, string> };
 
 export type Decision = {
   action: "reply" | "escalate";

@@ -16,8 +16,9 @@ from app import auth, db
 from app.ai.context import CompanyContext
 from app.ai.knowledge import DbKnowledgeBase
 from app.ai.schemas import OTHER
+from app.categories import suggestions
 from app.config import get_settings
-from app.domain import User
+from app.domain import Company, User
 
 Me = Annotated[User, Depends(auth.current_user)]
 api = APIRouter(prefix="/api", dependencies=[Depends(auth.current_user)])
@@ -44,14 +45,25 @@ def ticket_messages(user: Me, ticket_id: int) -> list[dict]:
 # ------------------------------------------------------------- settings
 
 
-def _inbox_connected(slug: str) -> bool:
-    return slug == get_settings().gmail_company_slug
+def inbox_state(company: Company) -> dict:
+    """connected / waiting / needs_reconnect, from the stored connection or the .env inbox."""
+    conn = db.get_gmail_connection(company.id)
+    if conn is not None:
+        status_ = "connected" if conn["status"] == "connected" else "needs_reconnect"
+        return {"status": status_, "email": conn["email"]}
+    s = get_settings()
+    if company.slug == s.gmail_company_slug and s.google_refresh_token:
+        return {"status": "connected", "email": None}
+    return {"status": "waiting", "email": None}
+
+
+def _settings_payload(company: Company) -> dict:
+    return {**company.public(), "inbox": inbox_state(company)}
 
 
 @api.get("/settings")
 def settings(user: Me) -> dict:
-    company = db.get_company(user.company_id)
-    return {**company.public(), "inbox_connected": _inbox_connected(company.slug)}
+    return _settings_payload(db.get_company(user.company_id))
 
 
 class SettingsUpdate(BaseModel):
@@ -91,7 +103,41 @@ def update_settings(user: Me, body: SettingsUpdate) -> dict:
                 f"Delete the knowledge base entries in {', '.join(in_use)} before removing the topic",
             )
     company = db.update_company(user.company_id, **fields)
-    return {**company.public(), "inbox_connected": _inbox_connected(company.slug)}
+    return _settings_payload(company)
+
+
+# ----------------------------------------------------------- onboarding
+
+
+class OnboardingIn(SettingsUpdate):
+    business: str = Field(max_length=1000)
+    sections: dict[str, str]
+
+    @field_validator("business")
+    @classmethod
+    def _business(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Describe what you sell and who your customers are")
+        return value
+
+    @field_validator("sections")
+    @classmethod
+    def _at_least_one_topic(cls, value: dict[str, str]) -> dict[str, str]:
+        if not value:
+            raise ValueError("Add at least one topic")
+        return value
+
+
+@api.get("/onboarding/suggestions")
+def onboarding_suggestions(user: Me) -> dict:
+    return suggestions(db.get_company(user.company_id).category)
+
+
+@api.post("/onboarding/complete")
+def complete_onboarding(user: Me, body: OnboardingIn) -> dict:
+    db.update_company(user.company_id, **body.model_dump(exclude_none=True))
+    return _settings_payload(db.mark_onboarded(user.company_id))
 
 
 # ------------------------------------------------------- knowledge base
@@ -167,12 +213,13 @@ def try_email(user: Me, body: TryEmail) -> dict:
 
 @api.post("/poll")
 def poll_now(user: Me) -> dict[str, int]:
-    company = db.get_company(user.company_id)
-    if not _inbox_connected(company.slug):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "No inbox is connected to this company")
-    from app.poller import poll_once
+    from app.poller import inbox_for, poll_company
 
-    return {"handled": poll_once(company=company)}
+    company = db.get_company(user.company_id)
+    make_gmail = inbox_for(company)
+    if make_gmail is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "No inbox is connected to this company")
+    return {"handled": poll_company(company, make_gmail)}
 
 
 app = FastAPI(title="AI customer support")

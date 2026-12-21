@@ -3,6 +3,8 @@ import { api, send } from "./lib/api";
 import type { Me } from "./lib/types";
 import { Avatar, Button, cx, Icon, ThemeToggle, type IconName } from "./components/ui";
 import Login from "./pages/Login";
+import ChoosePassword from "./pages/ChoosePassword";
+import Onboarding from "./pages/Onboarding";
 import Events from "./pages/Events";
 import Tickets from "./pages/Tickets";
 import KnowledgeBase from "./pages/KnowledgeBase";
@@ -54,11 +56,34 @@ export default function App() {
     );
   }
 
-  const Page = TABS[tab].page;
   const logout = async () => {
     await send("/auth/logout", "POST").catch(() => undefined);
     setMe(null);
   };
+  const refreshMe = () =>
+    api<Me>("/auth/me")
+      .then(setMe)
+      .catch(() => setMe(null));
+
+  // First sign-in: choose a password, then (for a new company) fill in the business details.
+  if (me.must_change_password) {
+    return <ChoosePassword me={me} onDone={refreshMe} onLogout={logout} onUnauthorized={onUnauthorized} />;
+  }
+  if (!me.company.onboarded) {
+    return (
+      <Onboarding
+        me={me}
+        onLogout={logout}
+        onUnauthorized={onUnauthorized}
+        onDone={(company) => {
+          onCompanyChange(company);
+          setTab("Knowledge base"); // next job: write entries for the new topics
+        }}
+      />
+    );
+  }
+
+  const Page = TABS[tab].page;
   const go = (t: Tab) => {
     setTab(t);
     setNavOpen(false);
